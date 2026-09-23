@@ -9,7 +9,9 @@ import os
 async def main():
     config = dataIO.get_Info('config.json')
 
-    intents = discord.Intents.all()
+    intents = discord.Intents.default()
+    intents.members = True
+    intents.message_content = True
 
     bot = NianBot(
         command_prefix=config.prefix,

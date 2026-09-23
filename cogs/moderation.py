@@ -362,23 +362,24 @@ class Moderation(commands.Cog):
         if ctx.invoked_subcommand is None:
             await ctx.channel.send(f'you haven\'t specified the argument! type {ctx.prefix}help {ctx.command.name}')
 
-    @find.command(
-        name='playing',
-        help='<game> - text of the Game !case sensitive',
-        description='finds a member that is playing a specified game',
-        aliases=[],
-    )
-    async def find_playing(self, ctx, *, search: str):
-        loop = []
-        for i in ctx.guild.members:
-            if i.activities and (not i.bot):
-                for g in i.activities:
-                    if g.name and (search.lower() in g.name.lower()):
-                        loop.append(f"{i} | {type(g).__name__}: {g.name} ({i.id})")
-
-        await utils.prettyResults(
-            ctx, "playing", f"Found **{len(loop)}** on your search for **{search}**", loop
-        )
+    # disabled: needs the Presence privileged intent, which is no longer requested
+    # @find.command(
+    #     name='playing',
+    #     help='<game> - text of the Game !case sensitive',
+    #     description='finds a member that is playing a specified game',
+    #     aliases=[],
+    # )
+    # async def find_playing(self, ctx, *, search: str):
+    #     loop = []
+    #     for i in ctx.guild.members:
+    #         if i.activities and (not i.bot):
+    #             for g in i.activities:
+    #                 if g.name and (search.lower() in g.name.lower()):
+    #                     loop.append(f"{i} | {type(g).__name__}: {g.name} ({i.id})")
+    #
+    #     await utils.prettyResults(
+    #         ctx, "playing", f"Found **{len(loop)}** on your search for **{search}**", loop
+    #     )
 
     @find.command(
         name='username',
