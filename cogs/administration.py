@@ -351,7 +351,7 @@ class Administration(commands.Cog):
     )
     @permissions.is_admin()
     async def _update(self, ctx):
-        await self.bot.ww.restart()
+        self.bot.ww.restart()
 
     @commands.command(
         name='iniroles',

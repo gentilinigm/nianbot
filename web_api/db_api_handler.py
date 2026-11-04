@@ -106,6 +106,9 @@ class dbApiH:
             "title": video['title']
         } for video in videos], ordered=False)
 
+    def get_all_video_ids(self):
+        return {doc['_id'] for doc in self.db["videos"].find({}, {"_id": 1})}
+
     def add_video(self, video):
         self.db["videos"].insert_one({
             "_id": video['id'],

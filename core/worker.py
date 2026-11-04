@@ -104,7 +104,8 @@ class WebWorker:
         self.dbh = dbh.dbApiH()                                                     # format: ()
         self.bot = bot
 
-        self.last_youtube_id = None  # better in db?
+        self.last_youtube_id = None  # newest upload seen, shown by >lastid
+        self.known_video_ids = None  # loaded from the db on first poll
         self.last_twitter_id = None  # better in db?
 
         print('[*]Ready Worker')
@@ -137,6 +138,7 @@ class WebWorker:
                 self.dbh.delete_all_documents('videos')
             self.last_twitter_id = None
             self.last_youtube_id = None
+            self.known_video_ids = None
             self.update_tweets.restart()
             self.update_videos.restart()
         elif name == 'tweets':
@@ -146,6 +148,7 @@ class WebWorker:
             if type is not None and type == 'full':
                 self.dbh.delete_all_documents('videos')
             self.last_youtube_id = None
+            self.known_video_ids = None
             self.update_videos.restart()
 
     @tasks.loop(minutes=10)
@@ -186,34 +189,43 @@ class WebWorker:
         print('[*]updating videos', datetime.utcnow().time())
 
         try:
-            # todo do this better?
-            videos = []
-            #guild = self.bot.get_guild(684039093927280664)
-            #role = guild.get_role(877197372239802389) notif squad role
-            
-            if self.last_youtube_id is None:
-                videos = self.yth.get_all_channel_videos()
+            # Google API + Mongo clients are blocking: run them off the event loop so a slow
+            # call can't stall the Discord gateway connection.
+            if self.known_video_ids is None:
+                self.known_video_ids = await asyncio.to_thread(self.dbh.get_all_video_ids)
 
-                if videos is None:
-                    raise Exception('[*]ERROR retrieving all channel videos')
+            if not self.known_video_ids:
+                # First run / after a full reset: seed the db with the whole channel, post nothing.
+                videos = await asyncio.to_thread(self.yth.get_all_channel_videos)
+                if videos:
+                    await asyncio.to_thread(self.dbh.add_videos, videos)
+                    self.known_video_ids = {v['id'] for v in videos}
+                    self.last_youtube_id = videos[0]['id']
+                print(f'[*]seeded {len(self.known_video_ids)} videos')
             else:
-                videos = self.yth.get_last_channel_videos(self.last_youtube_id)
+                # One API call per poll: compare the newest uploads against every id we know.
+                latest = await asyncio.to_thread(self.yth.get_latest_uploads)
+                new_videos = [v for v in latest if v['id'] not in self.known_video_ids]
 
-                if videos is not None and 0 < len(videos) < 10:
+                if len(new_videos) > 10:
+                    # Something is off (e.g. db wiped): remember them but don't flood the channel.
+                    print(f'[*]{len(new_videos)} unknown videos, marking as seen without posting')
+                elif new_videos:
                     print('[*]sending youtube videos...')
-                    for video in reversed(videos):
+                    for video in reversed(new_videos):
                         msg = f'New video!\n{youtube_search_url}{video["id"]}'
                         await self.bot.videos_channel_std.send(msg)
                         if "genshin" in video["title"].lower():
                             await self.bot.videos_channel_genshin.send(msg)
-                elif len(videos) > 10:
-                    raise Exception('ERROR retrieving new channel videos')
+                        self.known_video_ids.add(video['id'])
                 else:
                     print('[*]no new videos found')
 
-            if len(videos) > 0:
-                self.last_youtube_id = videos[0]['id']
-                self.dbh.add_videos(videos)
+                if new_videos:
+                    self.known_video_ids.update(v['id'] for v in new_videos)
+                    await asyncio.to_thread(self.dbh.add_videos, new_videos)
+                if latest:
+                    self.last_youtube_id = latest[0]['id']
         except (NotUniqueError, DuplicateKeyError, BulkWriteError) as e:  # possible to catch only catch
             print('[*]Some videos ALREADY present in the db,', e)
         except Exception as e:
