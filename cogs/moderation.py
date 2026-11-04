@@ -1,9 +1,9 @@
 import discord
-import re
 import asyncio
 import traceback
+from discord import app_commands
 from discord.ext import commands
-from datetime import datetime, timedelta
+from datetime import timedelta
 from utils import permissions, utils, dataIO
 
 # parts of code took from https://github.com/Rapptz/RoboDanny
@@ -13,40 +13,8 @@ from utils import permissions, utils, dataIO
 # todo moderation commands: {add here}
 
 
-class MemberID(commands.Converter):
-    async def convert(self, ctx, argument):
-        try:
-            m = await commands.MemberConverter().convert(ctx, argument)
-        except commands.BadArgument:
-            try:
-                return int(argument, base=10)
-            except ValueError:
-                raise commands.BadArgument(f"{argument} is not a valid member or member ID.") from None
-        else:
-            return m.id
-
-
-class RoleID(commands.Converter):
-    async def convert(self, ctx, argument):
-        try:
-            r = await commands.RoleConverter().convert(ctx, argument)
-        except commands.BadArgument:
-            try:
-                return int(argument, base=10)
-            except ValueError:
-                raise commands.BadArgument(f"{argument} is not a valid role or Role ID.") from None
-        else:
-            return r.id
-
-
-class ActionReason(commands.Converter):
-    async def convert(self, ctx, argument):
-        ret = argument
-
-        if len(ret) > 512:
-            reason_max = 512 - len(ret) - len(argument)
-            raise commands.BadArgument(f'reason is too long ({len(argument)}/{reason_max})')
-        return ret
+PROTECTED_ROLES = (742318951182368829, 684039437482590229, 742319636439105537, 684797230758363137, 703187683429842985)
+MAX_TIMEOUT_HOURS = 28 * 24  # Discord's timeout limit
 
 
 class Moderation(commands.Cog):
@@ -66,7 +34,7 @@ class Moderation(commands.Cog):
                     await self.bot.log_channel.send(f'```❗{member.name} HAS BEEN WARNED ONCE```')
                 except AttributeError:
                     print(f"Warning: log_channel is None or not accessible, status {self.bot.log_channel}")
-                await self.unmute(ctx, member=member, no_action_message=True)
+                await self._untimeout(ctx, member, None)
                 await ctx.send(utils.actionmessage("warned"))
                 try:
                     if reason is None or len(reason) < 1:
@@ -82,7 +50,7 @@ class Moderation(commands.Cog):
                 except AttributeError:
                     print(f"Warning: log_channel is None or not accessible, status {self.bot.log_channel}")
                 await ctx.send(utils.actionmessage("warned"))
-                await self.mute(ctx, member=member, time=str(5), reason=reason or "warned 2 times", no_action_message=True)
+                await self._timeout(ctx, member, 5, reason or "warned 2 times")
                 try:
                     if reason is None or len(reason) < 1:
                         await member.send('This is the second time that you get warned, you\'ll be muted for 5 hours.\n'
@@ -97,7 +65,7 @@ class Moderation(commands.Cog):
                     await self.bot.log_channel.send(f'```❗{member.name} HAS BEEN WARNED 3 TIMES```')
                 except AttributeError:
                     print(f"Warning: log_channel is None or not accessible, status {self.bot.log_channel}")
-                await self.ban(ctx, member=member.id, reason=reason or "warned 3 times", no_action_message=True)
+                await self._ban(ctx, member, reason or "warned 3 times")
                 await ctx.send(utils.actionmessage("warned"))
                 try:
                     if reason is None or len(reason) < 1:
@@ -116,17 +84,30 @@ class Moderation(commands.Cog):
             raise Exception(f'There was an error while trying to warn the user\nThe user may have been warned anyway. Please check the logs.')
             
 
-    @commands.command(
+    # --- actions shared by the commands and the warn escalation ---
+
+    async def _timeout(self, ctx, member: discord.Member, hours: int, reason: str = None):
+        await member.timeout(timedelta(hours=hours), reason=utils.responsible(ctx.author, reason))
+
+    async def _untimeout(self, ctx, member: discord.Member, reason: str = None):
+        await member.timeout(None, reason=utils.responsible(ctx.author, reason))
+
+    async def _ban(self, ctx, user, reason: str = None):
+        await ctx.guild.ban(user, reason=utils.responsible(ctx.author, reason))
+
+    @commands.hybrid_command(
         name='warn',
         help='Warns a member',
         description='The warn command!',
         aliases=[]
     )
     @commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     @permissions.is_lil_mod()
     async def _warn(self, ctx, member: discord.Member, *, reason: str = None):
         if await permissions.check_priv(ctx, member):
             return
+        await ctx.defer()
         try:
             strikes = self.bot.ww.dbh.get_alarmed_user_by_id(member.id)
             if strikes is not None and strikes["strikes"] > 2:
@@ -141,13 +122,14 @@ class Moderation(commands.Cog):
         #else:
             #await ctx.send(utils.actionmessage("warned"))
 
-    @commands.command(
+    @commands.hybrid_command(
         name='unwarn',
         help='Unwarns a member',
         description='The unwarn command!',
         aliases=[]
     )
     @commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     @permissions.is_lil_mod()
     async def _unwarn(self, ctx, *, member: discord.Member):
         if await permissions.check_priv(ctx, member):
@@ -163,13 +145,14 @@ class Moderation(commands.Cog):
             print(e)
             await ctx.send(f'I don\'t have permission to {ctx.command} {member.nick if member.nick is not None else member.display_name}')
 
-    @commands.command(
+    @commands.hybrid_command(
         name='warnedmembers',
         help='Returns the warned members',
         description='The warnedmembers command!',
         aliases=['wmembers', 'wusers', 'warnedusers']
     )
     @commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     @permissions.is_lil_mod()
     async def _warned_users(self, ctx):
         warned_users = self.bot.ww.dbh.get_alarmed_users()
@@ -178,13 +161,14 @@ class Moderation(commands.Cog):
             ctx, "name", f"Found **{len(loop)}** members", loop
         )
 
-    @commands.command(
+    @commands.hybrid_command(
         name='iswarned',
         help='Checks if the member is warned',
         description='The iswarned command!',
         aliases=[]
     )
     @commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     @permissions.is_lil_mod()
     async def _is_alarmed(self, ctx, *, member: discord.Member):
         user = self.bot.ww.dbh.get_alarmed_user_by_id(member.id)
@@ -193,13 +177,14 @@ class Moderation(commands.Cog):
 
         await ctx.send(f'Yes, {member.nick if member.nick is not None else member.name} has been warned **{user["strikes"]}** times')
 
-    @commands.command(
+    @commands.hybrid_command(
         name='kick',
         help='Kicks a member.',
         description='The kick command!',
         aliases=[]
     )
     @commands.guild_only()
+    @app_commands.default_permissions(ban_members=True)
     @permissions.is_mod()
     async def kick(self, ctx, member: discord.Member, *, reason: str = None):
         if await permissions.check_priv(ctx, member):
@@ -211,13 +196,14 @@ class Moderation(commands.Cog):
             print(e)
             await ctx.send(f'I don\'t have permission to {ctx.command} {member.nick if member.nick is not None else member.display_name}')
 
-    @commands.command(
+    @commands.hybrid_command(
         name='nickname',
         help=' Nicknames a member from the current server.',
         description='The nickname command!',
         aliases=["nick"]
     )
     @commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     @permissions.is_lil_mod()
     async def nickname(self, ctx, member: discord.Member, *, name: str = None):
         if await permissions.check_priv(ctx, member):
@@ -234,47 +220,43 @@ class Moderation(commands.Cog):
             await ctx.send(
                 f'I don\'t have permission to {ctx.command} {member.nick if member.nick is not None else member.display_name}')
     
-    @commands.command(
+    @commands.hybrid_command(
         name='ban',
         help=' Bans a member. !all his messages wil be cancelled',
-        description='The ban command!',
+        description='Bans a user (works with an ID too, even if they left)',
         aliases=[]
     )
     @commands.guild_only()
+    @app_commands.default_permissions(ban_members=True)
     @permissions.is_mod()
-    async def ban(self, ctx, member: MemberID, *, reason: str = None, no_action_message:bool = False):
-        m = ctx.guild.get_member(member)
-
-        if m is None:
-            await ctx.send(f'{member} not found')
-
-        if await permissions.check_priv(ctx, m):
+    async def ban(self, ctx, user: discord.User, *, reason: str = None):
+        member = ctx.guild.get_member(user.id)
+        if member is not None and await permissions.check_priv(ctx, member):
             return
 
         try:
-            await m.ban(reason=utils.responsible(ctx.author, reason))
-            if not no_action_message:
-                await ctx.send(utils.actionmessage("banned"))
+            await self._ban(ctx, user, reason)
+            await ctx.send(utils.actionmessage("banned"))
         except Exception as e:
             print(e)
-            await ctx.send(f'I don\'t have permission to {ctx.command} {member}')
+            await ctx.send(f'I don\'t have permission to {ctx.command} {user}')
 
-    @commands.command(
+    @commands.hybrid_command(
         name='unban',
         help=' Unbans a member. !you **MUST** use the member\'s ID',
-        description='The unban command!',
+        description='Unbans a user (paste their ID)',
         aliases=[]
     )
     @commands.guild_only()
+    @app_commands.default_permissions(ban_members=True)
     @permissions.is_mod()
-    async def unban(self, ctx, member: MemberID, *, reason: str = None, no_action_message:bool = False):
+    async def unban(self, ctx, user: discord.User, *, reason: str = None):
         try:
-            await ctx.guild.unban(discord.Object(id=member), reason=utils.responsible(ctx.author, reason))
-            if not no_action_message:
-                await ctx.send(utils.actionmessage("unbanned"))
+            await ctx.guild.unban(user, reason=utils.responsible(ctx.author, reason))
+            await ctx.send(utils.actionmessage("unbanned"))
         except Exception as e:
             print(e)
-            await ctx.send(f'I don\'t have permission to {ctx.command} {member}')
+            await ctx.send(f'I don\'t have permission to {ctx.command} {user}')
 
     '''@unban.error
         async def unban_error(self, ctx, error):
@@ -284,102 +266,81 @@ class Moderation(commands.Cog):
                 )
     '''
          
-    @commands.command(
+    @commands.hybrid_command(
         name='softban',
         help=' Softbans a member. !you **MUST** use the member\'s ID',
-        description='The softban command!',
+        description='Bans and unbans a user to delete their recent messages',
         aliases=['sfban']
     )
     @commands.guild_only()
+    @app_commands.default_permissions(ban_members=True)
     @permissions.is_mod()
-    async def softban(self, ctx, member: MemberID, *, reason: str = None, no_action_message:bool = False):
+    async def softban(self, ctx, user: discord.User, *, reason: str = None):
+        member = ctx.guild.get_member(user.id)
+        if member is not None and await permissions.check_priv(ctx, member):
+            return
+
         try:
-            await ctx.guild.ban(discord.Object(id=member), reason=utils.responsible(ctx.author, reason))
-            if not no_action_message:
-                await ctx.send(utils.actionmessage("banned"))
-            await ctx.guild.unban(discord.Object(id=member), reason=utils.responsible(ctx.author, reason))
-            if not no_action_message:
-                await ctx.send(utils.actionmessage("unbanned"))
+            await ctx.guild.ban(user, reason=utils.responsible(ctx.author, reason))
+            await ctx.guild.unban(user, reason=utils.responsible(ctx.author, reason))
+            await ctx.send(utils.actionmessage("softbanned"))
         except Exception as e:
             print(e)
-            await ctx.send(f'I don\'t have permission to {ctx.command} {member}')
+            await ctx.send(f'I don\'t have permission to {ctx.command} {user}')
 
-    @commands.command(
+    @commands.hybrid_command(
         name='mute',
-        help='Mutes a user, he won\'t be able to write until you unmute him',
-        description='The mute command!',
+        help='<member> <hours> [reason] - times out a member, max 672 hours (28 days)',
+        description='Times out a member for some hours (max 672 = 28 days)',
         aliases=[]
     )
     @commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     @permissions.is_lil_mod()
-    async def mute(self, ctx, member: discord.Member, time: str = None, *, reason: str = None, no_action_message: bool = False):
+    async def mute(self, ctx, member: discord.Member, hours: commands.Range[int, 1, MAX_TIMEOUT_HOURS], *, reason: str = None):
         if await permissions.check_priv(ctx, member):
             return
 
-        if time is not None and not time.isdigit():
-            return await ctx.send(f"{time} is not a valid value")
-
         try:
-            await member.timeout(timedelta(hours=int(time)), reason=utils.responsible(ctx.author, reason))
-
-            if not no_action_message:
-                await ctx.send(utils.actionmessage("muted", time=time))
+            await self._timeout(ctx, member, hours, reason)
+            await ctx.send(utils.actionmessage("muted", time=str(hours)))
         except Exception as e:
             print(e)
             await ctx.send(f'I don\'t have permission to {ctx.command} {member.nick if member.nick is not None else member.display_name}')
 
-    @commands.command(
+    @commands.hybrid_command(
         name='unmute',
         help='unmutes a user, if he was muted, now he can write',
         description='The unmute command!',
         aliases=[]
     )
     @commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     @permissions.is_lil_mod()
-    async def unmute(self, ctx, member: discord.Member, *, reason: str = None, no_action_message: bool = False):
+    async def unmute(self, ctx, member: discord.Member, *, reason: str = None):
         if await permissions.check_priv(ctx, member):
             return
 
         try:
-            await member.timeout(None, reason=utils.responsible(ctx.author, reason))
-
-            if not no_action_message:
-                await ctx.send(utils.actionmessage("unmuted"))
+            await self._untimeout(ctx, member, reason)
+            await ctx.send(utils.actionmessage("unmuted"))
         except Exception as e:
             print(e)
             await ctx.send(
                 f'I don\'t have permission to {ctx.command} {member.nick if member.nick is not None else member.display_name}'
             )
 
-    @commands.group(
+    @commands.hybrid_group(
         name='find',
         help='Finds a user within your search conditions',
         description='The find role command!',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_messages=True)
     @permissions.is_lil_mod()
     async def find(self, ctx):
         if ctx.invoked_subcommand is None:
             await ctx.channel.send(f'you haven\'t specified the argument! type {ctx.prefix}help {ctx.command.name}')
-
-    # disabled: needs the Presence privileged intent, which is no longer requested
-    # @find.command(
-    #     name='playing',
-    #     help='<game> - text of the Game !case sensitive',
-    #     description='finds a member that is playing a specified game',
-    #     aliases=[],
-    # )
-    # async def find_playing(self, ctx, *, search: str):
-    #     loop = []
-    #     for i in ctx.guild.members:
-    #         if i.activities and (not i.bot):
-    #             for g in i.activities:
-    #                 if g.name and (search.lower() in g.name.lower()):
-    #                     loop.append(f"{i} | {type(g).__name__}: {g.name} ({i.id})")
-    #
-    #     await utils.prettyResults(
-    #         ctx, "playing", f"Found **{len(loop)}** on your search for **{search}**", loop
-    #     )
 
     @find.command(
         name='username',
@@ -387,6 +348,8 @@ class Moderation(commands.Cog):
         description='finds a member with the specified username',
         aliases=['name', 'user'],
     )
+    @commands.guild_only()
+    @permissions.is_lil_mod()
     async def find_name(self, ctx, *, search: str):
         loop = [f"{i} ({i.id})" for i in ctx.guild.members if search.lower() in i.name.lower() and not i.bot]
         await utils.prettyResults(
@@ -399,6 +362,8 @@ class Moderation(commands.Cog):
         description='finds a member with the specified nickname',
         aliases=['nick'],
     )
+    @commands.guild_only()
+    @permissions.is_lil_mod()
     async def find_nickname(self, ctx, *, search: str):
         loop = [f"{i.nick} | {i} ({i.id})" for i in ctx.guild.members if i.nick if
                 (search.lower() in i.nick.lower()) and not i.bot]
@@ -412,95 +377,50 @@ class Moderation(commands.Cog):
         description='finds a member with the specified id',
         aliases=[]
     )
-    async def find_id(self, ctx, *, search: int):
+    @commands.guild_only()
+    @permissions.is_lil_mod()
+    async def find_id(self, ctx, *, search: str):
+        if not search.isdigit():
+            return await ctx.send("You must provide digits only")
         loop = [f"{i} | {i} ({i.id})" for i in ctx.guild.members if (str(search) in str(i.id)) and not i.bot]
         await utils.prettyResults(
             ctx, "name", f"Found **{len(loop)}** on your search for **{search}**", loop
         )
 
-    @find.command(
-        name='tag',
-        help='<tag> - the tag of the member - the #1234 after his name',
-        description='finds a member with the specified tag',
-        aliases=[]
-    )
-    async def find_tag(self, ctx, *, search: str):
-        if not len(search) == 4 or not re.compile("^[0-9]*$").search(search):
-            return await ctx.send("You must provide exactly 4 digits")
-
-        loop = [f"{i} ({i.id})" for i in ctx.guild.members if search == i.discriminator]
-        await utils.prettyResults(
-            ctx, "discriminator", f"Found **{len(loop)}** on your search for **{search}**", loop
-        )
-    
-    
-    @commands.group(
+    @commands.hybrid_command(
         name='reset',
-        help='resets videos and tweets in the db',
-        description='The reset command!',
+        help='forgets the last seen video and checks again',
+        description='Re-checks the channel for new videos',
         aliases=['res'],
     )
     @commands.guild_only()
+    @app_commands.default_permissions(ban_members=True)
     @permissions.is_mod()
     async def reset(self, ctx):
-        if ctx.invoked_subcommand is None:
-            await self.bot.ww.reset(type='soft')
+        self.bot.ww.reset(name='youtube', type='soft')
+        await utils.done(ctx)
 
-    @reset.command(
-        name='videos',
-        help='resets only videos',
-        description='',
-        aliases=[]
-    )
-    async def _reset_videos(self, ctx):
-        await self.bot.ww.reset(name='videos', type='soft')
-
-    @reset.command(
-        name='tweets',
-        help='resets only tweets',
-        description='',
-        aliases=[]
-    )
-    async def _reset_tweets(self, ctx):
-        await self.bot.ww.reset(name='tweets', type='soft')
-
-    @commands.group(
+    @commands.hybrid_command(
         name='fullreset',
-        help='removes and readd videos in the database',
-        description='The full reset command!',
+        help='removes and re-adds all videos in the database (nothing is posted)',
+        description='Rebuilds the stored video list from the channel',
         aliases=['fres', 'fullres'],
     )
     @commands.guild_only()
+    @app_commands.default_permissions(ban_members=True)
     @permissions.is_mod()
     async def full_reset(self, ctx):
-        if ctx.invoked_subcommand is None:
-            await self.bot.ww.reset(type='full')
+        self.bot.ww.reset(name='youtube', type='full')
+        await utils.done(ctx)
 
-    @full_reset.command(
-        name='videos',
-        help='removes and readd only videos',
-        description='',
-        aliases=[]
-    )
-    async def _full_reset_videos(self, ctx):
-        await self.bot.ww.reset('videos', type='full')
-
-    @full_reset.command(
-        name='tweets',
-        help='removes and readd only tweets (currently useless)',
-        description='',
-        aliases=[]
-    )
-    async def _full_reset_tweets(self, ctx):
-        await self.bot.ww.reset(name='tweets', type='full')
-     
-    @commands.group(
+    @commands.hybrid_group(
         name='clear',
         help='Removes messages within your conditions',
         description='The clear command!',
         aliases=['cl', 'delet'],
     )
     @commands.guild_only()
+    @app_commands.default_permissions(manage_messages=True)
     @permissions.is_lil_mod()
     async def clear(self, ctx):
         if ctx.invoked_subcommand is None:
@@ -514,10 +434,12 @@ class Moderation(commands.Cog):
 
     async def do_removal(self, ctx, limit, predicate, *, before=None, after=None, message=True):
         if limit > 2000:
-            return await ctx.send(f'Too many messages to search given ({limit}/2000)')
+            return await ctx.send(f'Too many messages to search given ({limit}/2000)', ephemeral=True)
+
+        await ctx.defer(ephemeral=True)
 
         if before is None:
-            before = ctx.message
+            before = discord.Object(id=ctx.message.id)
         else:
             before = discord.Object(id=before)
 
@@ -527,11 +449,13 @@ class Moderation(commands.Cog):
         try:
             deleted = await ctx.channel.purge(limit=limit, before=before, after=after, check=predicate)
         except discord.Forbidden:
-            return await ctx.send('I do not have permissions to delete messages.')
+            return await ctx.send('I do not have permissions to delete messages.', ephemeral=True)
         except discord.HTTPException as e:
             return print(e)  # await ctx.send(f'Error: {e} (try a smaller search?)')
 
         deleted = len(deleted)
+        if ctx.interaction is not None:
+            return await ctx.send(f'Deleted **{deleted}** messages', ephemeral=True)
         if message is True:
             try:
                 m = await ctx.send("https://media.tenor.co/videos/6f2052aeba7c1736ab73d681ebd73ab7/mp4")
@@ -546,17 +470,10 @@ class Moderation(commands.Cog):
         description='Removes all messages.',
         aliases=[]
     )
-    async def _remove_all(self, ctx, search=100):
+    @commands.guild_only()
+    @permissions.is_lil_mod()
+    async def _remove_all(self, ctx, search: commands.Range[int, 1, 2000] = 100):
         await self.do_removal(ctx, search, lambda e: True)
-
-    @clear.command(
-        name='files',
-        help='<amount> - default value is 100',
-        description='Removes all messages with attachments.',
-        aliases=[]
-    )
-    async def _remove_files(self, ctx, search=100):
-        await self.do_removal(ctx, search, lambda e: len(e.attachments))
 
     @clear.command(
         name='mentions',
@@ -564,17 +481,10 @@ class Moderation(commands.Cog):
         description='Removes all messages with mentions.',
         aliases=[]
     )
-    async def _remove_mentions(self, ctx, search=100):
+    @commands.guild_only()
+    @permissions.is_lil_mod()
+    async def _remove_mentions(self, ctx, search: commands.Range[int, 1, 2000] = 100):
         await self.do_removal(ctx, search, lambda e: len(e.mentions) or len(e.role_mentions))
-
-    @clear.command(
-        name='images',
-        help='<amount> - default value is 100',
-        description='Removes all messages with embeds or images.',
-        aliases=[]
-    )
-    async def _remove_images(self, ctx, search=100):
-        await self.do_removal(ctx, search, lambda e: len(e.embeds) or len(e.attachments))
 
     @clear.command(
         name='member',
@@ -582,32 +492,23 @@ class Moderation(commands.Cog):
         description='Removes all messages snet by the member.',
         aliases=[]
     )
-    async def _remove_member(self, ctx, member: discord.Member, search=100):
+    @commands.guild_only()
+    @permissions.is_lil_mod()
+    async def _remove_member(self, ctx, member: discord.Member, search: commands.Range[int, 1, 2000] = 100):
         await self.do_removal(ctx, search, lambda e: e.author == member)
 
     @clear.command(
-        name='contains',
-        help='<text>, must be at least 3 characters',
-        description='Removes all messages containing <text>',
-        aliases=[]
-    )
-    async def _remove_contains(self, ctx, *, substr: str):
-        if len(substr) < 3:
-            await ctx.send('The substring length must be at least 3 characters.')
-        else:
-            await self.do_removal(ctx, 100, lambda e: substr in e.content)
-
-    @clear.command(
         name='bots',
-        help='<amount> <prefix> - default values are 100, this bot\'s prefix',
+        help='<amount> - default value is 100',
         description='Removes all messages sent by a bot',
         aliases=[]
     )
-    async def _remove_bots(self, ctx, search=100, prefix=None):
-        getprefix = prefix if prefix else self.config.prefix
+    @commands.guild_only()
+    @permissions.is_lil_mod()
+    async def _remove_bots(self, ctx, search: commands.Range[int, 1, 2000] = 100):
 
         def predicate(m):
-            return (m.webhook_id is None and m.author.bot) or m.content.startswith(tuple(getprefix))
+            return m.webhook_id is None and m.author.bot
 
         await self.do_removal(ctx, search, predicate)
 
@@ -617,7 +518,9 @@ class Moderation(commands.Cog):
         description='Removes all messages sent by users, so it s won\'t delete bot\'s messages',
         aliases=[]
     )
-    async def _remove_users(self, ctx, search=100):
+    @commands.guild_only()
+    @permissions.is_lil_mod()
+    async def _remove_users(self, ctx, search: commands.Range[int, 1, 2000] = 100):
 
         def predicate(m):
             return m.author.bot is False
@@ -630,16 +533,19 @@ class Moderation(commands.Cog):
         description='Removes all reactions from messages',
         aliases=[]
     )
-    async def _remove_reactions(self, ctx, search=100):
+    @commands.guild_only()
+    @permissions.is_lil_mod()
+    async def _remove_reactions(self, ctx, search: commands.Range[int, 1, 2000] = 100):
 
-        if search > 2000:
-            return await ctx.send(f'Too many messages to search for ({search}/2000)')
+        await ctx.defer(ephemeral=True)
 
         total_reactions = 0
-        async for message in ctx.history(limit=search, before=ctx.message):
+        async for message in ctx.history(limit=search, before=discord.Object(id=ctx.message.id)):
             if len(message.reactions):
                 total_reactions += sum(r.count for r in message.reactions)
                 await message.clear_reactions()
+        if ctx.interaction is not None:
+            return await ctx.send(f'Successfully removed {total_reactions} reactions.', ephemeral=True)
         try:
             m = await ctx.send(f'Successfully removed {total_reactions} reactions.')
             await asyncio.sleep(4)
@@ -648,80 +554,71 @@ class Moderation(commands.Cog):
             pass
     
     
-    @commands.command(
-        name='pickaquestion',
-        help='Picks a question, resets the timer',
-        description='The pickaquestion command',
-        aliases=['paq'],
-    )
-    @permissions.is_mod()
-    async def _pickaquestion(self, ctx):
-        await self.bot.iw.send_question()
+    # QOTD is paused (its channels were deleted), re-enable together with the question picker
+    # @commands.hybrid_command(
+    #     name='pickaquestion',
+    #     help='Picks a question, resets the timer',
+    #     description='The pickaquestion command',
+    #     aliases=['paq'],
+    # )
+    # @app_commands.default_permissions(ban_members=True)
+    # @permissions.is_mod()
+    # async def _pickaquestion(self, ctx):
+    #     await self.bot.iw.send_question()
 
 
-    @commands.command(  # move this up
+    @commands.hybrid_command(
         name='role',
         help='roles a member',
-        description='the role command!',
+        description='Gives a role to a member',
         aliases=[]
     )
+    @app_commands.default_permissions(manage_messages=True)
     @permissions.is_lil_mod()
-    async def _role(self, ctx, member: MemberID, *, role: RoleID):
+    async def _role(self, ctx, member: discord.Member, *, role: discord.Role):
 
-        if role in (742318951182368829, 684039437482590229, 742319636439105537, 684797230758363137, 703187683429842985):
+        if role.id in PROTECTED_ROLES:
             return await ctx.send('What are you trying to do monkaS')
 
-        selected_role = ctx.guild.get_role(role)
-        selected_member = ctx.guild.get_member(member)
-
-        if not selected_role:
-            return await ctx.send(f"Could not find any role matching **{role}**")
-
-        if not selected_member:
-            return await ctx.send(f"Could not find any member matching **{member}**")
-
         try:
-            await selected_member.add_roles(selected_role)
-        except Exception as e:
+            await member.add_roles(role)
+        except discord.HTTPException as e:
             print(e)
+            return await ctx.send(f"I can't change **{role.name}** for that member")
+        await utils.done(ctx)
 
-    @commands.command(  # move this up
+    @commands.hybrid_command(
         name='unrole',
         help='unroles a member',
-        description='the unrole command!',
+        description='Removes a role from a member',
         aliases=[]
     )
+    @app_commands.default_permissions(ban_members=True)
     @permissions.is_mod()
-    async def _unrole(self, ctx, member: MemberID, *, role: RoleID):
+    async def _unrole(self, ctx, member: discord.Member, *, role: discord.Role):
 
-        if role in (742318951182368829, 684039437482590229, 742319636439105537, 684797230758363137, 703187683429842985):
+        if role.id in PROTECTED_ROLES:
             return await ctx.send('What are you trying to do monkaS')
 
-        selected_role = ctx.guild.get_role(role)
-        selected_member = ctx.guild.get_member(member)
-
-        if not selected_role:
-            return await ctx.send(f"Could not find any role matching **{role}**")
-
-        if not selected_member:
-            return await ctx.send(f"Could not find any member matching **{member}**")
-
         try:
-            await selected_member.remove_roles(selected_role)
-        except Exception as e:
+            await member.remove_roles(role)
+        except discord.HTTPException as e:
             print(e)
+            return await ctx.send(f"I can't change **{role.name}** for that member")
+        await utils.done(ctx)
             
     
-    @commands.command(
+    @commands.hybrid_command(
         name='nicknamesof',
         help='list the previous nicknames of an user',
-        description='the nick command!',
+        description='Lists the previous nicknames of a user',
         aliases=["prevnicks", "nicksof"]
     )
+    @app_commands.default_permissions(manage_messages=True)
     @permissions.is_lil_mod()
-    async def _nicknamesof(self, ctx, member: MemberID):
+    async def _nicknamesof(self, ctx, member: discord.User):
         try:
-            nicknames = self.bot.ww.dbh.get_user_nicknames_by_id(member)
+            nicknames = self.bot.ww.dbh.get_user_nicknames_by_id(member.id)
             
             if not nicknames: 
                 raise Exception()

@@ -1,4 +1,5 @@
 import datetime
+import re
 import typing
 from pathlib import Path
 
@@ -20,6 +21,27 @@ class NianBot(AutoShardedBot):
         self.iw = InternalWorker(self)
 
         self.ww.dbh.set_db("kyo_server")
+
+    async def setup_hook(self):
+        try:
+            await self.sync_app_commands()
+        except Exception as e:  # never block startup on this; '>sync' can retry later
+            print('[*]ERROR syncing slash commands:', e)
+
+    async def sync_app_commands(self):
+        """Register the slash versions of the hybrid commands with Discord."""
+        for app_command in self.tree.walk_commands():
+            # the bot's commands depend on its home server, keep them out of DMs
+            if app_command.parent is None:
+                app_command.guild_only = True
+            # most commands have placeholder descriptions ("The x command!"): show the help text instead
+            command = self.get_command(app_command.qualified_name)
+            if command is not None and command.help and re.fullmatch(r"(the .* commands?!?|…|will add|\.\.\.)?", app_command.description or "", re.IGNORECASE):
+                app_command.description = command.help[:100]
+
+        synced = await self.tree.sync()
+        print(f'[*]Synced {len(synced)} slash commands')
+        return synced
 
     async def on_ready(self):
         print(f'[*]Ready: {self.user} (ID: {self.user.id})')
@@ -79,8 +101,9 @@ class NianBot(AutoShardedBot):
         if not self.ww.is_running():
             self.ww.start()
 
-        if not self.iw.is_running():
-            self.iw.start_question_picker()
+        # QOTD is paused (its channels were deleted)
+        # if not self.iw.is_running():
+        #     self.iw.start_question_picker()
 
 
     async def on_guild_join(self, guild):

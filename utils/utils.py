@@ -54,3 +54,26 @@ async def prettyResults(ctx, filename: str = "Results", resultmsg: str = "Here's
             content=resultmsg,
             file=discord.File(data, filename=timetext(filename.title()))
         )
+
+
+def command_text(ctx):
+    """What the user typed: the message for prefix/mention commands, a /command line for slash ones."""
+    if ctx.interaction is None:
+        return ctx.message.clean_content
+    args = " ".join(f"{name}:{value}" for name, value in ctx.interaction.namespace)
+    return f"/{ctx.command.qualified_name} {args}".strip()
+
+
+async def done(ctx, text: str = "Done ✅"):
+    """Acknowledge a command that has no other output.
+
+    Slash commands must always get a response, so they get a private (ephemeral) reply;
+    prefix/mention commands just get a reaction, like before.
+    """
+    if ctx.interaction is not None:
+        await ctx.send(text, ephemeral=True)
+    else:
+        try:
+            await ctx.message.add_reaction("✅")
+        except discord.HTTPException:
+            pass

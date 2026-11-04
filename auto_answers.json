@@ -4,6 +4,9 @@
     "question": [
       {
         "text": [
+          "hello",
+          "hi",
+          "hey",
           "hello mio",
           "hi mio",
           "hey mio"
@@ -23,12 +26,8 @@
     "question": [
       {
         "text": "",
-        "aliases": [
-
-        ],
-        "answers": [
-
-        ]
+        "aliases": [],
+        "answers": []
       }
     ]
   }

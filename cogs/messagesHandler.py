@@ -1,8 +1,9 @@
+import re
 import discord
 import random
 import asyncio
 from discord.ext import commands
-from utils import dataIO, permissions
+from utils import dataIO, permissions, utils
 
 #confirmation_message = 'schwellagur'
 
@@ -23,15 +24,18 @@ class messagesHandler(commands.Cog):
             return
 
         self.bot.ww.dbh.increase_used_commands_by_id(ctx.author.id)
-        self.bot.ww.dbh.decrease_user_messages_by_id(ctx.author.id)
+        if ctx.interaction is None:
+            # the command message was also counted by on_message; slash commands send no message
+            self.bot.ww.dbh.decrease_user_messages_by_id(ctx.author.id)
 
-        print(f"{ctx.channel.name if not isinstance(ctx.channel, discord.channel.DMChannel) else 'Private message'} -- {ctx.author} -- {ctx.message.clean_content}")
+        command_text = utils.command_text(ctx)
+        print(f"{ctx.channel.name if not isinstance(ctx.channel, discord.channel.DMChannel) else 'Private message'} -- {ctx.author} -- {command_text}")
 
         if any(role in list(r.id for r in ctx.author.roles) for role in self.config.high_level_roles) and ctx.command.cog_name in ('Administration', 'Moderation'):
             if ctx.command.name in ('warn', 'ban'):
-                await self.bot.warn_channel.send(f'{ctx.channel.name} -- {ctx.author} -- {ctx.message.content}')
+                await self.bot.warn_channel.send(f'{ctx.channel.name} -- {ctx.author} -- {command_text}')
             else:
-                await self.bot.log_channel.send(f'{ctx.channel.name} -- {ctx.author} -- {ctx.message.clean_content}')
+                await self.bot.log_channel.send(f'{ctx.channel.name} -- {ctx.author} -- {command_text}')
 
     @commands.Cog.listener()
     async def on_message(self, msg):
@@ -58,18 +62,37 @@ class messagesHandler(commands.Cog):
                 print(e)
             return
         """
-        if msg.channel.id == 735536183043424287:
-            self.answers_counter += 1
-            if self.answers_counter == 30:
-                await self.bot.iw.resend_question()
-                self.answers_counter = 0
+        # QOTD is paused (its channels were deleted)
+        # if msg.channel.id == 735536183043424287:
+        #     self.answers_counter += 1
+        #     if self.answers_counter == 30:
+        #         await self.bot.iw.resend_question()
+        #         self.answers_counter = 0
 
         if msg.channel.id != 711218302214733834:
             self.bot.ww.dbh.increase_user_messages_by_id(msg.author.id)
 
+        # Auto-answers only react when Mio is tagged (or replied to with a ping): Discord always
+        # lets bots read those messages, so this keeps working without the Message Content intent.
+        text = self.mention_text(msg)
+        if text is None:
+            return
+
         for question in self.auto_answers[0].question:
-            if msg.content.lower() in question.text:
+            if text in question.text:
                 await msg.channel.send(random.choice(question.answer if msg.author.id != 310852581385699340 else question.owanswer).format(author=msg.author.nick if msg.author.nick is not None else msg.author.name, emoji='<:FrostLeafLove:685151438040727710>'))
+
+
+    def mention_text(self, msg):
+        """The message without the bot's mention, lowercased, or None if the bot wasn't tagged."""
+        me = self.bot.user
+        self_role = msg.guild.self_role if msg.guild else None
+        if me not in msg.mentions and (self_role is None or self_role not in msg.role_mentions):
+            return None
+
+        ids = '|'.join(str(i) for i in (me.id, self_role.id if self_role else None) if i)
+        text = re.sub(rf'<@[!&]?(?:{ids})>', ' ', msg.content).lower()
+        return ' '.join(text.split()).strip(' ,.!?~')
 
 
 async def setup(bot):

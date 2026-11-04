@@ -23,15 +23,16 @@ class Search(commands.Cog):
         self.bot = bot
         self.config = dataIO.get_Info("config.json")
 
-    @commands.command(
+    @commands.hybrid_command(
         name='video',
         help='Search for a Kyo video on his channel, the title must be close',
-        description='You will get only one result',
+        description='Finds a Kyo video by title',
         aliases=['vid']
     )
     @permissions.is_in_channel(684786580937900043)
     @commands.cooldown(1, 2, commands.BucketType.user)
     async def _video(self, ctx, *, title: str):
+        await ctx.defer()
         stored_videos = self.bot.ww.dbh.get_document_by_name('videos')
         words = title.split(' ')
         for video in stored_videos:
@@ -40,15 +41,16 @@ class Search(commands.Cog):
 
         await ctx.send('no results found')
 
-    @commands.command(
+    @commands.hybrid_command(
         name='stage',
         help='Search for guides about that stage',
-        description='Stage examples: "5-2", "H5-2" ...',
+        description='Finds guide videos for a stage (e.g. 5-2, H5-2)',
         aliases=['level', 'lv']
     )
     @permissions.is_in_channel(684786580937900043)
     @commands.cooldown(1, 2, commands.BucketType.user)
     async def _level(self, ctx, *, level: VideoLevel):
+        await ctx.defer()
         stored_videos = self.bot.ww.dbh.get_document_by_name('videos')
         levels = level.split(' ')
         loop = [f"{video['title']}\n{youtube_search_url}{video['_id']}" for video in stored_videos if

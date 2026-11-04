@@ -1,11 +1,11 @@
 import argparse
-import io
+import asyncio
 import os
 import sys
-import time
 import random
-import aiohttp
+from typing import Literal
 import discord
+from discord import app_commands
 from discord.ext import commands
 from utils import permissions, utils, dataIO
 from io import BytesIO
@@ -15,41 +15,12 @@ from io import BytesIO
 # todo new class only for converters (in utils)?
 # add guild_only ?
 
-class MemberID(commands.Converter):
-    async def convert(self, ctx, argument):
-        try:
-            m = await commands.MemberConverter().convert(ctx, argument)
-        except commands.BadArgument:
-            try:
-                return int(argument, base=10)
-            except ValueError:
-                raise commands.BadArgument(f"{argument} is not a valid member or member ID.") from None
-        else:
-            return m.id
-
-
-class ChannelID(commands.Converter):
-    async def convert(self, ctx, argument):
-        try:
-            c = await commands.TextChannelConverter().convert(ctx, argument)
-        except commands.BadArgument:
-            try:
-                return int(argument, base=10)
-            except ValueError:
-                raise commands.BadArgument(f"{argument} is not a valid text channel") from None
-        else:
-            return c.id
-
-
 class MessageID(commands.Converter):
     async def convert(self, ctx, argument):
         try:
             m = await commands.MessageConverter().convert(ctx, argument)
         except commands.BadArgument:
-            try:
-                return int(argument, base=10)
-            except ValueError:
-                raise commands.BadArgument(f"{argument} is not a valid message or Message ID.") from None
+            raise commands.BadArgument(f"{argument} is not a valid message link or ID.") from None
         else:
             return m
 
@@ -65,62 +36,70 @@ class Administration(commands.Cog):
         self.bot = bot
         self.config = dataIO.get_Info("config.json")
 
-    @commands.command(
+    @commands.hybrid_command(
         name='load',
         help='Loads an extension.',
         description='The load command!',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
     async def _load(self, ctx, name: str):
         try:
-            self.bot.load_extension(f"cogs.{name}")
+            await self.bot.load_extension(f"cogs.{name}")
         except Exception as e:
             print(e)
-        await ctx.send(f"Loaded extension **{name}.py**")
+            return await ctx.send(f"Failed: {e}", ephemeral=True)
+        await ctx.send(f"Loaded extension **{name}.py**", ephemeral=True)
 
-    @commands.command(
+    @commands.hybrid_command(
         name='unload',
         help='Unloads an extension.',
         description='The unload command!',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
     async def _unload(self, ctx, name: str):
         try:
-            self.bot.unload_extension(f"cogs.{name}")
+            await self.bot.unload_extension(f"cogs.{name}")
         except Exception as e:
             print(e)
-        await ctx.send(f"Unloaded extension **{name}.py**")
+            return await ctx.send(f"Failed: {e}", ephemeral=True)
+        await ctx.send(f"Unloaded extension **{name}.py**", ephemeral=True)
 
-    @commands.command(
+    @commands.hybrid_command(
         name='reload',
         help='Reloads an extension.',
         description='The reload command!',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
     async def _reload(self, ctx, name: str):
         try:
-            self.bot.reload_extension(f"cogs.{name}")
+            await self.bot.reload_extension(f"cogs.{name}")
         except Exception as e:
             print(e)
-        await ctx.send(f"Reloaded extension **{name}.py**")
+            return await ctx.send(f"Failed: {e}", ephemeral=True)
+        await ctx.send(f"Reloaded extension **{name}.py**", ephemeral=True)
 
-    @commands.command(
+    @commands.hybrid_command(
         name='reloadall',
         help='Reloads all extensions.',
         description='The reload all command!',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
     async def _reloadall(self, ctx):
+        await ctx.defer(ephemeral=True)
         error_collection = []
         for file in os.listdir("cogs"):
             if file.endswith(".py"):
                 name = file[:-3]
                 try:
-                    self.bot.reload_extension(f"cogs.{name}")
+                    await self.bot.reload_extension(f"cogs.{name}")
                 except Exception as e:
                     error_collection.append(
                         [file, e]
@@ -130,100 +109,93 @@ class Administration(commands.Cog):
             output = "\n".join([f"**{g[0]}** ```diff\n- {g[1]}```" for g in error_collection])
             print(f'reloaded all extensions, except: {output}')
 
-        await ctx.send("Successfully reloaded all extensions")
+        await ctx.send("Successfully reloaded all extensions", ephemeral=True)
 
-    @commands.command(
+    @commands.hybrid_command(
         name='reboot',
         help='Reboot the bot.',
         description='The reboot all command!',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
     async def reboot(self, ctx):
         await ctx.send('Rebooting now...')
-        time.sleep(1)
+        await asyncio.sleep(1)
         sys.exit(0)
 
-    @commands.command(
+    @commands.hybrid_command(
         name='dm',
         help='DM the user',
         description='The direct message command!',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
-    async def _dm(self, ctx, member: MemberID, *, message: str):
-        user = self.bot.get_user(member)
-        if not user:
-            return await ctx.send(f"Could not find any UserID matching **{member}**")
-
+    async def _dm(self, ctx, user: discord.User, *, message: str):
         try:
             await user.send(message)
-            await ctx.send(f"✉️ Sent a DM to **{member}**")
+            await ctx.send(f"✉️ Sent a DM to **{user}**", ephemeral=True)
         except discord.Forbidden:
-            await ctx.send("This user might be having DMs blocked or it's a bot account...")
+            await ctx.send("This user might be having DMs blocked or it's a bot account...", ephemeral=True)
 
-    @commands.command(
+    @commands.hybrid_command(
         name='say',
         help='Says a message in a text channel',
         description='The say command!',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
-    async def _say(self, ctx, channel: ChannelID, *, msg: str):
-        channel = self.bot.get_channel(channel)
-        if not channel:
-            return await ctx.send(f"Could not find any ChannelID matching **{channel}**")
+    async def _say(self, ctx, channel: discord.TextChannel, *, msg: str):
         await channel.send(msg)
+        await utils.done(ctx)
 
-    @commands.command(
+    @commands.hybrid_command(
         name='send',
-        help='sends an attachment in a text channel',
-        description='The send command!',
+        help='<channel> <attachment>',
+        description='Sends a file in a text channel',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
-    async def _send(self, ctx, channel_id: ChannelID):
-        channel = self.bot.get_channel(channel_id)
-        if not channel:
-            return await ctx.send(f"Could not find any ChannelID matching **{channel_id}**")
-
-        if len(ctx.message.attachments) == 0:
-            return await ctx.send('You have to send an attachment!')
-
+    async def _send(self, ctx, channel: discord.TextChannel, attachment: discord.Attachment):
+        # attachments come in as a command option, so this doesn't need to read message content
+        await ctx.defer(ephemeral=True)
         try:
-            for att in ctx.message.attachments:
-                async with aiohttp.ClientSession() as session:
-                    async with session.get(att.url) as resp:
-                        if resp.status != 200:
-                            return await ctx.send('Could not download file...')
-                        data = io.BytesIO(await resp.read())
-                        await channel.send(file=discord.File(data, 'img.png'))
-        except Exception as e:
+            await channel.send(file=await attachment.to_file())
+        except discord.HTTPException as e:
             print(e)
+            return await ctx.send('Could not send the file...', ephemeral=True)
+        await utils.done(ctx)
 
-    @commands.command(
+    @commands.hybrid_command(
         name='edit',
         help='edits a message, use message url instead of id',
-        description='the edit command!',
-        alises=[]
+        description='Edits one of my messages (use the message link)',
+        aliases=[]
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
     async def _edit(self, ctx, message: MessageID, *, text):
 
         if len(text) == 0:
-            return await ctx.send('You need to insert some text')
+            return await ctx.send('You need to insert some text', ephemeral=True)
 
         try:
             await message.edit(content=text)
-        except Exception as e:
+        except discord.HTTPException as e:
             print(e)
+            return await ctx.send("I can't edit that message (I can only edit my own messages)", ephemeral=True)
+        await utils.done(ctx)
 
-    @commands.group(
+    @commands.hybrid_group(
         name='change',
         help='Changes a bot status',
         description='The change commands!',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
     async def change(self, ctx):
         if ctx.invoked_subcommand is None:
@@ -250,9 +222,7 @@ class Administration(commands.Cog):
                 activity=discord.Activity(type=playing_type, name=str(playing))  # todo remove cast
             )
             dataIO.change_value("config.json", "playing", playing)
-            await ctx.send(f"Successfully changed playing status to **{playing}**")
-        except discord.InvalidArgument as err:
-            await ctx.send(err)
+            await ctx.send(f"Successfully changed playing status to **{playing}**", ephemeral=True)
         except Exception as e:
             await ctx.send(e)
 
@@ -263,7 +233,7 @@ class Administration(commands.Cog):
         aliases=[],
     )
     @permissions.is_admin()
-    async def _change_status(self, ctx, status: str):
+    async def _change_status(self, ctx, status: Literal['online', 'idle', 'dnd', 'invisible']):
 
         if status == "idle":
             status_type = discord.Status.idle
@@ -281,9 +251,7 @@ class Administration(commands.Cog):
                 status=status_type
             )
             dataIO.change_value("config.json", "status_type", status)
-            await ctx.send(f"Successfully changed status to **{status}**")
-        except discord.InvalidArgument as err:
-            await ctx.send(err)
+            await ctx.send(f"Successfully changed status to **{status}**", ephemeral=True)
         except Exception as e:
             await ctx.send(e)
 
@@ -304,12 +272,13 @@ class Administration(commands.Cog):
         except Exception as err:
             await ctx.send(err)
 
-    @commands.group(
+    @commands.hybrid_group(
         name='lastid',
         help='shows/edit lastid of videos and tweets',
         description='The lastid commands!',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
     async def _lastid(self, ctx):
         if ctx.invoked_subcommand is None:
@@ -335,32 +304,35 @@ class Administration(commands.Cog):
         aliases=[],
     )
     @permissions.is_admin()
-    async def _set_lastid(self, ctx, *, args: str):
-        if len(args) == 0 or not len(args.split(' ')) == 2:
-            return
-        if args.split(' ')[0] == 'youtube':
-            self.bot.ww.last_youtube_id = args.split(' ')[1]
-        elif args.split(' ')[0] == 'twitter':
-            self.bot.ww.last_twitter_id = args.split(' ')[1]
+    async def _set_lastid(self, ctx, platform: Literal['youtube', 'twitter'], value: str):
+        if platform == 'youtube':
+            self.bot.ww.last_youtube_id = value
+        else:
+            self.bot.ww.last_twitter_id = value
+        await utils.done(ctx)
 
-    @commands.command(
+    @commands.hybrid_command(
         name='update',
         help='Updates videos and tweets',
-        description='The update command',
+        description='Checks for new videos now',
         aliases=['up'],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
     async def _update(self, ctx):
         self.bot.ww.restart()
+        await utils.done(ctx, "Checking for new videos now ✅")
 
-    @commands.command(
+    @commands.hybrid_command(
         name='iniroles',
         help='Gives anyone no faction',
-        description='The iniroles command',
+        description='Gives No Faction to everyone without a faction',
         aliases=[],
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
     async def _iniroles(self, ctx):
+        await ctx.defer()
         members = ctx.guild.members
         faction_roles = [ctx.guild.get_role(role) for role in self.config.faction_roles]
         for member in members:
@@ -373,18 +345,17 @@ class Administration(commands.Cog):
                         return
         await ctx.send('successfully updated roles')
 
-    @commands.command(
+    @commands.hybrid_command(
         name='reactionslistener',
         help='will add',
-        description='will add',
+        description='Posts a giveaway in a channel, people react to join',
         aliases=["giveaway", "rlistener"]
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
-    async def _reactions_listener(self, ctx, name: str, channel_id: ChannelID,  *, text):
-        channel = self.bot.get_channel(channel_id)
-        if not channel:
-            return await ctx.send(f"Could not find any ChannelID matching **{channel}**")
-        
+    async def _reactions_listener(self, ctx, name: str, channel: discord.TextChannel, *, text: str):
+        channel_id = channel.id
+
         if  self.bot.ww.dbh.get_reactions_listener(name) is not None:
             return await ctx.send('already present')
         
@@ -400,15 +371,17 @@ class Administration(commands.Cog):
             await ctx.send("error")
             await message.delete()
     
-    @commands.command(
+    @commands.hybrid_command(
         name='reactionslistenerusers',
         help='will add',
-        description='will add',
+        description='Lists the participants of a giveaway',
         aliases=["giveawayparticipants", "gusers", "gparticipants", "rlusers", "gp"]
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
-    async def _reactions_listener_users(self, ctx, *, name):
-        name.replace("\"", "")
+    async def _reactions_listener_users(self, ctx, *, name: str):
+        await ctx.defer()
+        name = name.replace("\"", "")
         if self.bot.ww.dbh.get_reactions_listener(name) is None:
             return await ctx.send(f'reactions listener {name} doesn\'t exists')
         if name in list(r["name"] for r in self.bot.ww.dbh.get_ended_reactions_listeners()):
@@ -420,7 +393,7 @@ class Administration(commands.Cog):
         
         for reaction in message.reactions:
             if not isinstance(reaction.emoji, str) and reaction.emoji.name == reaction_listener["reaction"]:
-                users = await reaction.users().flatten()
+                users = [user async for user in reaction.users()]
                 
         if len(users) == 0:
             return await ctx.send("0 users")
@@ -431,15 +404,16 @@ class Administration(commands.Cog):
             file=discord.File(data, filename=utils.timetext(f"{name}_users"))
         )
         
-    @commands.command(
+    @commands.hybrid_command(
         name='deletereactionslistener',
         help='will add',
-        description='will add',
+        description='Deletes a giveaway',
         aliases=["deletegiveaway", "deleteg"]
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
-    async def _delete_reactions_listener(self, ctx, *, name):
-        name.replace("\"", "")
+    async def _delete_reactions_listener(self, ctx, *, name: str):
+        name = name.replace("\"", "")
         if self.bot.ww.dbh.get_reactions_listener(name) is None:
             return await ctx.send(f'reactions listener {name} doesn\'t exists')
         if name in list(r["name"] for r in self.bot.ww.dbh.get_ended_reactions_listeners()):
@@ -452,15 +426,17 @@ class Administration(commands.Cog):
         
         return await ctx.send(f'\n{name} has ended!')
 
-    @commands.command(
+    @commands.hybrid_command(
         name='endreactionslistener',
         help='will add',
-        description='will add',
+        description='Ends a giveaway and picks a random winner',
         aliases=["endgiveaway", "endg"]
     )
+    @app_commands.default_permissions(manage_guild=True)
     @permissions.is_admin()
-    async def _end_reactions_listener(self, ctx, *, name):
-        name.replace("\"", "")
+    async def _end_reactions_listener(self, ctx, *, name: str):
+        await ctx.defer()
+        name = name.replace("\"", "")
         if self.bot.ww.dbh.get_reactions_listener(name) is None:
             return await ctx.send(f'reactions listener {name} doesn\'t exists')
         if name in list(r["name"] for r in self.bot.ww.dbh.get_ended_reactions_listeners()):
@@ -473,7 +449,7 @@ class Administration(commands.Cog):
         
         for reaction in message.reactions:
             if not isinstance(reaction.emoji, str) and reaction.emoji.name == reaction_listener["reaction"]:
-                users = await reaction.users().flatten()
+                users = [user async for user in reaction.users()]
                 
         if len(users) == 0:
             return await ctx.send("0 users")
@@ -487,38 +463,15 @@ class Administration(commands.Cog):
         return await ctx.send(f'\n{name} has ended!\n\n*the winner is:* {winner.mention}, congratulations!')
         
     @commands.command(
-        name='confirmationdms',
-        help='Sense a dm to the members stuck in the #confirmation channel',
-        description='The confirmationdms command!',
+        name='sync',
+        help='Re-registers the slash commands with Discord (run after adding/renaming commands)',
+        description='The sync command!',
         aliases=[],
     )
     @permissions.is_admin()
-    async def _confirmationdms(self, ctx):
-        members = ctx.guild.members
-        newcommer = ctx.guild.get_role(713745424690970686)
-        embed = discord.Embed(title=f"Welcome to KyoStinV Server {member.name} ",
-                                      description="This is a To-Do-List to unlock all chat channel \n"
-                                                  "- first go to the #rules read them \n"
-                                                  "- secondly find the confirmation word\n"
-                                                  "- thirdly go to #confirmation \n"
-                                                  "- at last paste the word in chat and send it\n"
-                                                  "with that you unlock all channel \n"
-                                                  "have a great time here and have fun", color=discord.Color.red())
-
-        for member in members:
-            if not member.bot and newcommer in member.roles:
-                try:
-                    if not member.dm_channel:
-                        await member.create_dm()
-                    await member.dm_channel.send(embed=embed)
-                except discord.errors.Forbidden:
-                    print(f"Failed to send welcome message to {member.name} ")
-                    continue
-                except Exception as e:
-                    print(e)
-                    continue
-
-        await ctx.send('dms sent successfully')
+    async def _sync(self, ctx):
+        synced = await self.bot.sync_app_commands()
+        await ctx.send(f"Synced **{len(synced)}** slash commands")
 
 
 async def setup(client):

@@ -1,6 +1,6 @@
 # Rosmontis (NianBot) Privacy Policy
 
-_Last updated: September 23, 2026_
+_Last updated: November 4, 2026_
 
 Rosmontis is a private Discord bot made for the official
 [KyoStinV Discord server](https://discord.gg/kyostinv). It is not a public
@@ -15,26 +15,27 @@ MongoDB Atlas. A profile contains:
 | Data | Why |
 |------|-----|
 | Discord user ID | To identify your profile |
-| Username | Shown in `>info` and the message leaderboard |
-| Date you joined the server | Shown in `>info` |
+| Username | Shown in `/info` and the message leaderboard |
+| Date you joined the server | Shown in `/info` |
 | Previous server nicknames | Lets moderators recognise members who change nickname, for example to avoid a warning |
-| Number of messages sent | Message leaderboard (`>msgleaderboard`) and `>info` |
-| Number of commands used | Message leaderboard and `>info` |
-| Number of warnings | Moderation (`>warn`, `>unwarn`, `>iswarned`) |
+| Number of messages sent | Message leaderboard (`/msgleaderboard`) and `/info` |
+| Number of commands used | Message leaderboard and `/info` |
+| Number of warnings | Moderation (`/warn`, `/unwarn`, `/iswarned`) |
 
 A profile is created when you join the server, or the first time someone
-looks you up with `>info`.
+looks you up with `/info`.
 
 For giveaways, the bot also stores the giveaway name and text, the message and
 channel it was posted in, and the winner's username.
 
 ## What the bot does not store
 
-- **Message content.** The bot reads messages to run `>` commands, answer
-  greetings, pick Question of the Day submissions and run moderation cleanup
-  commands (such as `>clear contains`). Message text is processed in memory
-  and is not saved to the database. Only the per-user counts above are
-  stored.
+- **Message content.** Commands are slash commands (`/`). The bot only reads
+  the text of messages that mention it (for `@bot` commands and greetings).
+  While members switch to slash commands, it also still reads messages starting
+  with `>` to run the old commands; this stops once the switch is complete.
+  Message text is processed in memory and is not saved to the database. For
+  other messages the bot only counts that a message was sent.
 - **Presence or activity data.** The bot does not read your online status or
   what you are playing.
 - **Direct messages.** The bot ignores messages sent to it in DMs.
@@ -47,16 +48,10 @@ channel it was posted in, and the winner's username.
 - Moderation commands used by staff, bans and timeouts are posted to a
   private staff-only channel inside the Discord server.
 
-## Question of the Day
-
-Questions submitted with `>qotd` stay in the questions channel until the bot
-picks one. The chosen question is reposted in the answers channel and the
-original message is deleted.
-
 ## Sharing
 
 Your data is only visible to the bot's developer and, through bot commands,
-to the server's staff and members (for example, `>info` and the leaderboard).
+to the server's staff and members (for example, `/info` and the leaderboard).
 It is not sold or shared with third parties, and it is not used to train
 machine learning or AI models.
 

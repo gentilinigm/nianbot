@@ -4,6 +4,7 @@ import time
 import psutil
 import os
 from datetime import datetime
+from discord import app_commands
 from discord.ext import commands
 import random
 
@@ -49,11 +50,11 @@ class General(commands.Cog):
         self.config = dataIO.get_Info("config.json")
         self.process = psutil.Process(os.getpid())
 
-    @commands.command(
+    @commands.hybrid_command(
         name='factions',
         help='shows current factions',
         description='The faction command!',
-        aliases=['show factions', 'available factions']
+        aliases=[]
     )
     @permissions.is_in_channel(684786580937900043)
     @commands.cooldown(1, 2, commands.BucketType.user)
@@ -71,7 +72,7 @@ class General(commands.Cog):
             ctx, "name", f"There are **{len(loop)}** factions", loop
         )
 
-    @commands.command(
+    @commands.hybrid_command(
         name='join',
         help='Join a faction or NightCats!',
         description='The join command!',
@@ -102,7 +103,7 @@ class General(commands.Cog):
         else:
             await ctx.send('Invalid faction')
 
-    @commands.command(
+    @commands.hybrid_command(
         name='leave',
         help='Leaves a faction!',
         description='The leave command!',
@@ -125,7 +126,23 @@ class General(commands.Cog):
         else:
             await ctx.send('Invalid faction')
 
-    @commands.command(
+    async def faction_autocomplete(self, interaction: discord.Interaction, current: str):
+        choices = [app_commands.Choice(name='Random', value='random'), app_commands.Choice(name='NightCats', value='nightcats')]
+        for number, role_id in enumerate(self.config.faction_roles, start=1):
+            role = interaction.guild.get_role(role_id) if interaction.guild else None
+            if role is not None:
+                choices.append(app_commands.Choice(name=role.name, value=str(number)))
+        return [c for c in choices if current.lower() in c.name.lower()][:25]
+
+    @_join.autocomplete('faction')
+    async def _join_autocomplete(self, interaction, current):
+        return await self.faction_autocomplete(interaction, current)
+
+    @_leave.autocomplete('faction')
+    async def _leave_autocomplete(self, interaction, current):
+        return await self.faction_autocomplete(interaction, current)
+
+    @commands.hybrid_command(
         name='ping',
         help='Pong!',
         description='The ping command!',
@@ -140,7 +157,7 @@ class General(commands.Cog):
         ping = (time.monotonic() - before) * 1000
         await message.edit(content=f"🏓 WS: {before_ws}ms  |  REST: {int(ping)}ms")
 
-    @commands.command(
+    @commands.hybrid_command(
         name='info',
         help='Displays informations about the member',
         description='The info command!',
@@ -151,6 +168,7 @@ class General(commands.Cog):
     async def _info(self, ctx, *, member: discord.Member = None):
         if await permissions.check_guild_only(ctx):
             return
+        await ctx.defer()
 
         if member is None:
             embed = discord.Embed(colour=discord.Colour.green())

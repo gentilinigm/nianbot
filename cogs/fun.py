@@ -12,7 +12,7 @@ class Fun(commands.Cog):
         self.bot = bot
         self.config = dataIO.get_Info("config.json")
 
-    @commands.command(
+    @commands.hybrid_command(
         name="coinflip",
         help="What will you get? *heads* or *tails*?",
         description="The coinflip command!",
@@ -43,7 +43,7 @@ class Fun(commands.Cog):
             await ctx.send(f"Are there any waifu emojis?")
         """
 
-    @commands.command(
+    @commands.hybrid_command(
         name="hotcalc",
         help="Returns a random percent for how hot a member is",
         description="The hotcalc command!",
@@ -73,7 +73,7 @@ class Fun(commands.Cog):
 
         await ctx.send(f"**{user.nick if user.nick is not None else user.name}** is **{hot:.2f}%** hot {emoji}")
 
-    @commands.command(
+    @commands.hybrid_command(
         name="reverse",
         help="Everything you type after reverse will be reversed",
         description="!dnammoc esrever ehT",
@@ -85,7 +85,7 @@ class Fun(commands.Cog):
         t_rev = text[::-1].replace("@", "@\u200B").replace("&", "&\u200B")
         await ctx.send(f"🔁 {t_rev}")
 
-    @commands.command(
+    @commands.hybrid_command(
         name="msgleaderboard",
         help="shows the top 10 members, based on massages and commands used",
         description="The msgleaderboard command!",
@@ -94,6 +94,7 @@ class Fun(commands.Cog):
     @permissions.is_in_channel(684786580937900043)
     @commands.cooldown(1, 2, commands.BucketType.user)
     async def _msgleaderboard(self, ctx):
+        await ctx.defer()
         members = list(self.bot.ww.dbh.get_top_10_users())
         for member in members:
             if member["_id"] == 310852581385699340:

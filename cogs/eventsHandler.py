@@ -40,10 +40,6 @@ class eventsHandler(commands.Cog):
             print(e)
 
     @commands.Cog.listener()
-    async def on_member_remove(self, member):
-        pass
-
-    @commands.Cog.listener()
     async def on_member_ban(self, guild, user):
         await self.bot.log_channel.send(f'```❗{user} HAS BEEN BANNED```')
 
@@ -62,14 +58,6 @@ class eventsHandler(commands.Cog):
     async def on_user_update(self, before, after):
         if before.name != after.name:
             self.bot.ww.dbh.update_user_name_by_id(after.id, after.name)
-
-    @commands.Cog.listener()
-    async def on_raw_reaction_add(self, payload):
-        pass  # using dyno now
-
-    @commands.Cog.listener()
-    async def on_raw_reaction_remove(self, payload):
-        pass  # using dyno now
 
 
 async def setup(bot):
