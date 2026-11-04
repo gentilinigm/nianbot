@@ -16,7 +16,7 @@ async def main():
 
     bot = NianBot(
         # "@MioChan <command>" keeps working without the Message Content intent; ">" only while it's on
-        command_prefix=commands.when_mentioned_or(config.prefix),
+        command_prefix=commands.when_mentioned_or(*config.prefix),
         prefix=config.prefix,
         command_attrs=dict(hidden=True),
         case_insensitive=True,
