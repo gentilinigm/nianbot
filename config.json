@@ -39,10 +39,7 @@
     691270705945378856,
     691053610154328154
   ],
-  "prefix": [
-    ">"
-  ],
-  "playing": "type >help",
+  "playing": "/ or @MioChan help",
   "playing_type": "playing",
   "status_type": "online",
   "version": "1.0.5"

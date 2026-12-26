@@ -25,7 +25,7 @@ class NianBot(AutoShardedBot):
     async def setup_hook(self):
         try:
             await self.sync_app_commands()
-        except Exception as e:  # never block startup on this; '>sync' can retry later
+        except Exception as e:  # never block startup on this; '@MioChan sync' can retry later
             print('[*]ERROR syncing slash commands:', e)
 
     async def sync_app_commands(self):

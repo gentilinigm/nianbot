@@ -1,6 +1,6 @@
 # Rosmontis (NianBot) Privacy Policy
 
-_Last updated: November 4, 2026_
+_Last updated: December 25, 2026_
 
 Rosmontis is a private Discord bot made for the official
 [KyoStinV Discord server](https://discord.gg/kyostinv). It is not a public
@@ -32,8 +32,6 @@ channel it was posted in, and the winner's username.
 
 - **Message content.** Commands are slash commands (`/`). The bot only reads
   the text of messages that mention it (for `@bot` commands and greetings).
-  While members switch to slash commands, it also still reads messages starting
-  with `>` to run the old commands; this stops once the switch is complete.
   Message text is processed in memory and is not saved to the database. For
   other messages the bot only counts that a message was sent.
 - **Presence or activity data.** The bot does not read your online status or

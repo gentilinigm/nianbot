@@ -8,6 +8,11 @@ from discord.ext.commands import DefaultHelpCommand, HelpCommand, Paginator
 # todo!important disable help command in the confirmation channel
 
 
+def command_prefix(command):
+    """"/" for commands with a slash version, a mention for the few without one."""
+    return "/" if getattr(command, 'app_command', None) else "@MioChan "
+
+
 class HelpFormat(HelpCommand):
     def __init__(self, **options):
         self.sort_commands = options.pop('sort_commands', True)
@@ -59,10 +64,10 @@ class HelpFormat(HelpCommand):
             You can also use `{prefix}{command_name} [category]` for more info on a category.
         """
         command_name = self.invoked_with
-        return "Use `{0}{1} [command]` for more info on a command.\n You can also use `{0}{1} [category]` for more info on a category.".format(">", command_name)
+        return "Use `{0}{1} [command]` for more info on a command.\n You can also use `{0}{1} [category]` for more info on a category.".format("@MioChan ", command_name)
 
     def get_command_signature(self, command):
-        return '%s%s %s' % (">", command.qualified_name, command.signature)
+        return '%s%s %s' % (command_prefix(command), command.qualified_name, command.signature)
 
     def get_ending_note(self):
         """Return the help command's ending note. This is mainly useful to override for i18n purposes.
@@ -99,7 +104,7 @@ class HelpFormat(HelpCommand):
             The command to show information of.
         """
         fmt = '{0}{1} \N{EN DASH} {2}' if command.short_doc else '{0}{1}'
-        self.paginator.add_line(fmt.format(">", command.qualified_name, command.short_doc))
+        self.paginator.add_line(fmt.format(command_prefix(command), command.qualified_name, command.short_doc))
 
     def add_aliases_formatting(self, aliases):
         """Adds the formatting information on a command's aliases.
